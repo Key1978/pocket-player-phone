@@ -67,7 +67,8 @@ import java.util.UUID;
                 @Permission(alias = "audio", strings = {"android.permission.READ_MEDIA_AUDIO"}),
                 @Permission(alias = "video", strings = {"android.permission.READ_MEDIA_VIDEO"}),
                 @Permission(alias = "storage", strings = {Manifest.permission.READ_EXTERNAL_STORAGE}),
-                @Permission(alias = "write", strings = {Manifest.permission.WRITE_EXTERNAL_STORAGE})
+                @Permission(alias = "write", strings = {Manifest.permission.WRITE_EXTERNAL_STORAGE}),
+                @Permission(alias = "mic", strings = {Manifest.permission.RECORD_AUDIO})
         }
 )
 public class PocketNativePlugin extends Plugin {
@@ -800,5 +801,43 @@ public class PocketNativePlugin extends Plugin {
             try { getActivity().setRequestedOrientation(o); } catch (Exception e) { /* ignore */ }
             call.resolve();
         });
+    }
+
+    /* ================= beat light: camera flash pulses to the music ================= */
+
+    /** on: true/false, sensitivity: 1.2 (very jumpy) to 1.9 (only big beats). Resolves {ok, reason}. */
+    @PluginMethod
+    public void beatLight(final PluginCall call) {
+        Boolean on = call.getBoolean("on", false);
+        if (on == null || !on) { BeatLight.get().stop(); JSObject r = new JSObject(); r.put("ok", true); call.resolve(r); return; }
+        if (getPermissionState("mic") != PermissionState.GRANTED) { requestPermissionForAlias("mic", call, "beatLightPermission"); return; }
+        startBeatLight(call);
+    }
+
+    @PermissionCallback
+    private void beatLightPermission(PluginCall call) {
+        if (getPermissionState("mic") != PermissionState.GRANTED) {
+            JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "permission"); call.resolve(r); return;
+        }
+        startBeatLight(call);
+    }
+
+    private void startBeatLight(final PluginCall call) {
+        Double s = call.getDouble("sensitivity", 1.45);
+        final double sens = s == null ? 1.45 : Math.max(1.1, Math.min(2.5, s));
+        new Thread(() -> {
+            String why = BeatLight.get().start(getContext(), sens);
+            BeatLight.get().setSensitivity(sens);
+            JSObject r = new JSObject();
+            r.put("ok", why.isEmpty());
+            if (!why.isEmpty()) r.put("reason", why);
+            call.resolve(r);
+        }).start();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        BeatLight.get().stop();
+        super.handleOnDestroy();
     }
 }
